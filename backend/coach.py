@@ -101,7 +101,12 @@ def fallback_message(mode: str, facts: dict) -> str:
         if not facts.get("next_task"):
             if tonight:
                 return FALLBACK["steady"].format(task_list=_list(tonight), stop_time=facts["stop_time"])
-            return f"Next up: {upcoming[0]['title']} at {upcoming[0]['start']}." if upcoming else NOTHING_DUE
+            if upcoming:
+                return f"Next up: {upcoming[0]['title']} at {upcoming[0]['start']}."
+            if facts.get("deadlines_next_48h"):
+                due = facts["deadlines_next_48h"][0]
+                return f"{due['title']} is due {due['due']}. Stop by {facts['stop_time']} to protect your sleep."
+            return NOTHING_DUE
         return FALLBACK["push"].format(next_task=facts["next_task"])
     if mode == "recovery":
         if tonight:
@@ -118,7 +123,8 @@ def fallback_message(mode: str, facts: dict) -> str:
             return f"Next up: {upcoming[0]['title']} at {upcoming[0]['start']}."
         if not facts.get("deadlines_next_48h"):
             return NOTHING_DUE
-        return f"Nothing planned tonight. Stop by {facts['stop_time']} to protect your sleep."
+        due = facts["deadlines_next_48h"][0]
+        return f"{due['title']} is due {due['due']}. Stop by {facts['stop_time']} to protect your sleep."
     return FALLBACK["steady"].format(task_list=_list(tonight), stop_time=facts["stop_time"])
 
 
@@ -166,6 +172,15 @@ def generate(mode: str, facts: dict, client=None, allow_ai=True):
     """(text, source). Safety mode never reaches here: the route shows the safety screen."""
     if mode == "safety":
         raise ValueError("safety mode never calls the coach")
+    # The optional free provider only chooses generic approved wording. It
+    # never sees facts, and it cannot change the plan or display unsafe text.
+    if allow_ai and client is None and os.environ.get("PACE_FREE_AI_TEMPLATES") == "1" and not _api_key():
+        from .free_coach import intro
+        message = fallback_message(mode, facts)
+        line = intro()
+        if line and len((line + " " + message).split()) <= 60:
+            return line + " " + message, "ai"
+        return message, "fallback"
     text = call_ai(facts, client=client) if allow_ai else None
     claims_empty = bool(text and re.search(
         r"\b(?:nothing (?:is )?(?:scheduled|planned|due)|no (?:tasks?|work|deadlines?) (?:are )?due|plan is clear)\b",
