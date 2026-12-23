@@ -232,3 +232,18 @@ def test_finish_writes_log_and_returns_note(client):
 def test_delete_me(client):
     assert client.delete("/me").json()["ok"]
     assert client.get("/settings").status_code == 404
+
+
+def test_free_ai_coach_route_preserves_plan_and_cache(client, monkeypatch):
+    from backend import free_coach
+    monkeypatch.setenv("PACE_FREE_AI_TEMPLATES", "1")
+    calls = []
+    def generic_intro():
+        calls.append(True)
+        return free_coach.PHRASES["B"]
+    monkeypatch.setattr(free_coach, "intro", generic_intro)
+    result = client.get("/coach").json()
+    assert result["source"] == "ai"
+    assert result["text"].startswith("Take it one step at a time.")
+    assert client.get("/coach").json()["text"] == result["text"]
+    assert len(calls) == 1

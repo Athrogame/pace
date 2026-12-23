@@ -39,7 +39,7 @@ def select_intro(client=None):
         for letter, phrase in PHRASES.items():
             if answer in (letter, letter + ".", letter + " " + phrase, phrase):
                 return phrase
-    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError):
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, AttributeError, ImportError):
         pass
     return None
 
