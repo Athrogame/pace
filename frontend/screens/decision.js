@@ -22,7 +22,7 @@ export async function render(main, { app, settings }) {
   optionB.addEventListener("input", refreshScenarioNote);
   const chatSection = h("section", { class: "card decision-chat" },
     h("h2", {}, "Ask the coach"),
-    h("p", { class: "small muted" }, "Talk through a planning choice. Pace uses your sleep outlook and latest energy check-in. When AI is unavailable, it uses local planning rules. This chat does not save your messages."),
+    h("p", { class: "small muted" }, "Talk through a planning choice. Pace uses your sleep outlook and latest energy check-in. When available, the hosted AI can add general advice using activity categories only. Pace keeps exact options and plan details local. When AI is unavailable, it uses local planning rules. This chat does not save your messages."),
     scenarioNote, chatLog,
     h("div", { class: "two-col" }, field("Option A (optional)", optionA), field("Option B (optional)", optionB)),
     field("Your question", question));
@@ -36,7 +36,7 @@ export async function render(main, { app, settings }) {
       event: previewedEvent && a === `Take ${previewedEvent.title}` && b === `Pass on ${previewedEvent.title}` ? previewedEvent : null });
     if (response.flagged) { app.go("safety"); return; }
     chatLog.append(h("p", { class: "chat-turn chat-user" }, h("strong", {}, "You"), message),
-      h("p", { class: "chat-turn chat-coach" }, h("strong", {}, response.source === "ai" ? "Pace AI coach" : "Pace planning coach · local rules"),
+      h("p", { class: "chat-turn chat-coach" }, h("strong", {}, response.source === "hosted_ai_selection" ? "Pace coach · AI-assisted choice" : response.source === "hosted_generic_ai" ? "Pace planning coach · AI perspective" : response.source === "ai" ? "Pace AI coach" : "Pace planning coach · local rules"),
         h("span", { class: "small muted" }, `Sleep outlook: ${response.sleep_outlook}. Latest energy: ${response.energy_band}.`),
         h("span", { class: "chat-answer" }, response.text)));
     question.value = "";

@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import coach
+from . import coach, hosted_decision
 from .safety import is_flagged
 
 MAX_PER_DAY = 12
@@ -180,6 +180,16 @@ def _call_ai(facts, client=None):
 
 
 def answer(facts, *, allow_ai=True, client=None):
+    if allow_ai and client is None and hosted_decision.configured():
+        generated = hosted_decision.advise(facts, _option_profile, _infer_options)
+        if generated and not needs_resources(generated[0]):
+            advice, source = generated
+            # Original labels, sleep outlook and measured effects remain authoritative.
+            base = fallback(facts)
+            if source == "hosted_ai_selection" and "\nMy lean:" in base:
+                return base.split("\nMy lean:", 1)[0] + "\nMy lean (AI-assisted): " + advice, source
+            return base + "\n\nAI perspective: " + advice, source
+        return fallback(facts), "fallback"
     text = _call_ai(facts, client) if allow_ai else None
     if text and needs_resources(text):
         return None, "safety"

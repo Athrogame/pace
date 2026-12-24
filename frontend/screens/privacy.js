@@ -35,7 +35,7 @@ export async function render(main, { settings }) {
 
     h("section", { class: "card" },
       h("h2", {}, "What the AI coach sees"),
-      h("p", {}, "For daily messages, the AI gets the mode Pace selected and plan facts, like \"Chem lab report, 45 minutes, stop by 9:45 PM\". When you choose AI suggestions for Google Tasks, it gets task titles and list names. If you use Decide coach chat, it may get your question, options, plan sleep outlook, and broad sleep and energy bands. It does not receive your nickname, individual check-in answers, or text caught by the safety filter. Under-13 plans use local replies instead.")),
+      h("p", {}, "For daily messages, the AI gets the mode Pace selected and plan facts, like \"Chem lab report, 45 minutes, stop by 9:45 PM\". When you choose AI suggestions for Google Tasks, it gets task titles and list names. If configured, Claude may receive your Decide question, options, sleep outlook, and broad check-in bands. The free hosted planning option instead sends only fictional activity categories to its model, not your words or schedule. It does not receive your nickname, individual check-in answers, or text caught by the safety filter. Under-13 plans use local replies instead.")),
 
     h("section", { class: "card" },
       h("h2", {}, "How it's protected"),
