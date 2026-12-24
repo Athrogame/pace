@@ -87,9 +87,9 @@ export async function render(main, { app }) {
     sleep() {
       const note = h("p", { class: "step-summary", "aria-live": "polite" });
       const summary = () => {
-        const bed = minusMinutes(state.schoolWake, state.sleepGoal);
-        fill(note, icon("moon", 16), " Pace will keep homework done by ",
-          h("strong", {}, fmtTime(minusMinutes(bed, 30))), " and you in bed by ", h("strong", {}, fmtTime(bed)),
+        const bed = minusMinutes(state.schoolDays.length ? state.schoolWake : state.offWake, state.sleepGoal);
+        fill(note, icon("moon", 16), " Pace will aim to finish homework by ",
+          h("strong", {}, fmtTime(minusMinutes(bed, 30))), " with a target bedtime of ", h("strong", {}, fmtTime(bed)),
           state.schoolDays.length ? " on school nights." : ".");
       };
       const goalOptions = [[480, "8 hr"], [510, "8 hr 30 min"], [540, "9 hr"], [570, "9 hr 30 min"]];
@@ -103,7 +103,7 @@ export async function render(main, { app }) {
           field("Sleep goal", goal, "8 hr 30 min is a good place to start."),
           h("div", { class: "two-col" },
             state.schoolDays.length ? field("Wake up on school days", timePicker({ value: state.schoolWake, label: "School-day wake time", onChange: (v) => { state.schoolWake = v; summary(); } })) : null,
-            field(state.schoolDays.length ? "Wake up on days off" : "Wake up", timePicker({ value: state.offWake, label: "Day-off wake time", onChange: (v) => { state.offWake = v; } }))),
+            state.schoolDays.length < 7 ? field(state.schoolDays.length ? "Wake up on days off" : "Wake up", timePicker({ value: state.offWake, label: "Day-off wake time", onChange: (v) => { state.offWake = v; summary(); } })) : null),
           note,
         ],
       };
@@ -123,7 +123,7 @@ export async function render(main, { app }) {
       return {
         title: "How much homework is too much?",
         sub: "Pace won't plan more than this in one day. When a week gets tight, Rebalance can stretch it a little, but never into your sleep.",
-        body: [h("div", { class: "two-col" }, field("Most on a school night", night), field("Most on a day off", off))],
+        body: [h("div", { class: "two-col" }, state.schoolDays.length ? field("Most on a school night", night) : null, state.schoolDays.length < 7 ? field(state.schoolDays.length ? "Most on a day off" : "Most per day", off) : null)],
       };
     },
     save() {
@@ -139,7 +139,7 @@ export async function render(main, { app }) {
           title: "Last step: you're all set to save",
           sub: "You're signed in, so your plan is saved to your account and works on any device.",
           body: [h("div", { class: "banner banner-green", style: { margin: 0 } }, icon("check"),
-            h("p", {}, "Signed in with Google. Pace only keeps Google's account number, never your email or name."))],
+            h("p", {}, "Signed in. Your plan will be saved to your account."))],
           next: "Finish setup",
         };
       }
@@ -184,6 +184,10 @@ export async function render(main, { app }) {
 
   // ---------- finishing ----------
   async function finish() {
+    if (state.saveChoice === "account") {
+      const { username, password } = state.account.values();
+      if (!username || !password) throw new Error('Pick a username and a password, or choose "Just use this device".');
+    }
     if (!state.saved) {
       const school = new Set(state.schoolDays);
       await api.putSettings({
@@ -196,11 +200,14 @@ export async function render(main, { app }) {
         max_study_school_night_min: state.schoolNightCap,
         max_study_weekend_day_min: state.offDayCap,
       });
-      for (const ev of recurring.pending) await api.addEvent(ev);
-      recurring.pending.length = 0;
+      await recurring.commitPending();
       state.saved = true;
     }
-    let username = state.saveChoice === "signed-in" ? "google" : null;
+    let username = null;
+    if (state.saveChoice === "signed-in") {
+      const me = await api.me();
+      username = me.provider === "google" ? "google" : me.username;
+    }
     if (state.saveChoice === "account") {
       const { username: u, password } = state.account.values();
       if (!u || !password) throw new Error("Pick a username and a password, or choose \"Just use this device\".");
@@ -241,6 +248,7 @@ export async function render(main, { app }) {
 
   function go(i) {
     state.step = i;
+    if (i < STEPS.length - 1) state.saved = false;
     if (i < 0) { welcome(); return; }
     const key = STEPS[i];
     const s = steps[key]();

@@ -97,8 +97,6 @@ export const WEEKDAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", f
  * value / onChange use "HH:MM" (24-hour) internally only.
  */
 export function timePicker({ value = "18:00", onChange, label, id, step = 5 }) {
-  let [hh, mm] = value.split(":").map(Number);
-  mm = Math.round(mm / step) * step % 60;
   const hourSel = h("select", { "aria-label": `${label} hour`, id });
   for (let i = 1; i <= 12; i++) hourSel.append(h("option", { value: i }, i));
   const minSel = h("select", { "aria-label": `${label} minute` });
@@ -109,9 +107,12 @@ export function timePicker({ value = "18:00", onChange, label, id, step = 5 }) {
     hourSel, h("span", { class: "colon", "aria-hidden": "true" }, ":"), minSel, apSel);
 
   const set = (v) => {
-    let [H, M] = v.split(":").map(Number);
-    M = Math.round(M / step) * step;
-    if (M === 60) { M = 0; H = (H + 1) % 24; }
+    const [H, M] = v.split(":").map(Number);
+    // Imported or previously saved exact minutes must not be silently rounded.
+    if (![...minSel.options].some((o) => Number(o.value) === M)) {
+      const option = h("option", { value: M }, String(M).padStart(2, "0"));
+      minSel.insertBefore(option, [...minSel.options].find((o) => Number(o.value) > M) || null);
+    }
     hourSel.value = H % 12 || 12;
     minSel.value = M;
     apSel.value = H < 12 ? "AM" : "PM";
@@ -121,7 +122,7 @@ export function timePicker({ value = "18:00", onChange, label, id, step = 5 }) {
     if (apSel.value === "PM") H += 12;
     return `${String(H).padStart(2, "0")}:${String(Number(minSel.value)).padStart(2, "0")}`;
   };
-  set(`${hh}:${mm}`);
+  set(value);
   for (const s of [hourSel, minSel, apSel]) s.addEventListener("change", () => onChange && onChange(get()));
   wrap.getValue = get;
   wrap.setValue = set;
@@ -285,6 +286,10 @@ export function mergeBlocks(blocks) {
 export function minutesSelect(value, { min = 15, max = 360, step = 15, label } = {}) {
   const sel = h("select", { "aria-label": label });
   for (let m = min; m <= max; m += step) sel.append(h("option", { value: m }, fmtMinutes(m)));
+  if (Number.isFinite(Number(value)) && ![...sel.options].some((o) => Number(o.value) === Number(value))) {
+    const exact = h("option", { value }, fmtMinutes(Number(value)));
+    sel.insertBefore(exact, [...sel.options].find((o) => Number(o.value) > Number(value)) || null);
+  }
   sel.value = value;
   return sel;
 }

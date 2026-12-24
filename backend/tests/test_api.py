@@ -247,3 +247,30 @@ def test_free_ai_coach_route_preserves_plan_and_cache(client, monkeypatch):
     assert result["text"].startswith("Take it one step at a time.")
     assert client.get("/coach").json()["text"] == result["text"]
     assert len(calls) == 1
+
+def test_local_decide_coach_handles_nonexclusive_choices(client):
+    client.post("/checkins", json={"sleep_min": 510, "energy": 2, "stress": 3})
+    r = client.post("/decision/coach", json={"message":"What should I do?",
+                    "option_a":"poop", "option_b":"go out all day"}).json()
+    assert r["source"] == "fallback"
+    assert "personal need" in r["text"] and "extended outing" in r["text"]
+    assert "doesn't have to be either/or" in r["text"] and "Energy: low" in r["text"]
+
+
+def test_local_decide_coach_uses_plain_language_question(client):
+    r = client.post("/decision/coach", json={"message": "Should I study or hang out with friends?"}).json()
+    assert "Option A — study" in r["text"] and "Option B — hang out with friends" in r["text"]
+    assert "due soon" in r["text"]
+
+
+def test_decide_coach_does_not_attach_preview_to_unrelated_options(client):
+    r = client.post("/decision/coach", json={"message": "Which one?", "option_a": "Study", "option_b": "Rest", "event": EXTRA}).json()
+    assert "schoolwork" in r["text"] and "recover" in r["text"]
+    assert "planned night could lose" not in r["text"]
+    related = client.post("/decision/coach", json={"message": "Which one?", "option_a": "Take Extra shift", "option_b": "Pass on Extra shift", "event": EXTRA}).json()
+    assert "planned night could lose" in related["text"]
+
+
+def test_local_decide_coach_does_not_fake_unknown_comparison(client):
+    r = client.post("/decision/coach", json={"message": "Which one?", "option_a": "A", "option_b": "B"}).json()
+    assert "don't know enough" in r["text"] and "don't have enough information" in r["text"]

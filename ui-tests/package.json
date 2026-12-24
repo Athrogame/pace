@@ -1,0 +1,1 @@
+{"name":"pace-ui-regression-tests","private":true,"version":"1.0.0","scripts":{"test":"node --test choice-regressions.test.mjs"},"devDependencies":{"jsdom":"26.1.0"}}

@@ -638,10 +638,16 @@ def decision_coach_chat(body: DecisionCoachIn, request: Request, uid=Depends(use
     last = recent[-1] if recent else {}
     nights = ctx["plan"]["nights"]
     worst = min((n["sleep_min"] for n in nights if n["sleep_min"] is not None), default=None)
-    outlook = (f"{fmt_minutes(worst)} on the shortest planned night, with a {fmt_minutes(s['sleep_goal_min'])} goal"
+    outlook = (f"{fmt_minutes(worst)} on the shortest planned night, with a goal of {fmt_minutes(s['sleep_goal_min'])}"
                if worst is not None else "not available")
     event_effect = None
-    if body.event:
+    # The timed preview represents taking vs passing on this event only. Do not attach its
+    # effects to arbitrary option labels a student has edited in the chat.
+    opt_a, opt_b = (body.option_a or "").strip(), (body.option_b or "").strip()
+    event_matches = body.event and (
+        (opt_a.casefold(), opt_b.casefold()) ==
+        (f"take {body.event.title}".casefold(), f"pass on {body.event.title}".casefold()))
+    if event_matches:
         _check_times(body.event.start, body.event.end)
         hypo = {"id": None, "kind": body.event.kind, "title": body.event.title,
                 "start": body.event.start, "end": body.event.end,

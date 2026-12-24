@@ -84,22 +84,34 @@ export async function render(main, { app, settings }) {
   const perDayWrap = h("div", { class: "two-col" });
   for (const d of WEEKDAYS) {
     perDay[d] = timePicker({ value: s.wake_times[d], label: `${WEEKDAY_LABEL[d]} wake time`,
-      onChange: (v) => { s.wake_times[d] = v; } });
+      onChange: (v) => { s.wake_times[d] = v; updateWakeGroups(); } });
     perDayWrap.append(field(WEEKDAY_LABEL[d], perDay[d]));
   }
   const setGroup = (days, v) => days.forEach((d) => { s.wake_times[d] = v; perDay[d].setValue(v); });
   const schoolWake = timePicker({ value: s.wake_times[firstSchool], label: "School-day wake time",
-    onChange: (v) => setGroup(WEEKDAYS.filter((d) => s.school_blocks[d]), v) });
+    onChange: (v) => setGroup(dayChips.getValue(), v) });
   const weekendWake = timePicker({ value: s.wake_times[firstWeekend], label: "Day-off wake time",
-    onChange: (v) => setGroup(WEEKDAYS.filter((d) => !s.school_blocks[d]), v) });
+    onChange: (v) => setGroup(WEEKDAYS.filter((d) => !dayChips.getValue().includes(d)), v) });
 
   // ----- school -----
   const block = s.school_blocks[firstSchool] || ["07:45", "14:45"];
-  let schoolStart = block[0], schoolEnd = block[1];
+  let schoolStart = block[0], schoolEnd = block[1], schoolHoursEdited = false;
   const dayChips = chips(WEEKDAYS.map((d) => [d, WEEKDAY_LABEL[d]]), WEEKDAYS.filter((d) => s.school_blocks[d]),
-    null, { label: "School days" });
-  const startPick = timePicker({ value: schoolStart, label: "School starts", onChange: (v) => { schoolStart = v; } });
-  const endPick = timePicker({ value: schoolEnd, label: "School ends", onChange: (v) => { schoolEnd = v; } });
+    () => updateWakeGroups(), { label: "School days" });
+  const schoolWakeField = field("Wake up on school days", schoolWake);
+  const offWakeField = field("Wake up on days off", weekendWake);
+  function updateWakeGroups() {
+    const selected = dayChips.getValue();
+    const school = WEEKDAYS.find((d) => selected.includes(d));
+    const off = WEEKDAYS.find((d) => !selected.includes(d));
+    schoolWakeField.hidden = !school;
+    offWakeField.hidden = !off;
+    if (school) schoolWake.setValue(s.wake_times[school]);
+    if (off) weekendWake.setValue(s.wake_times[off]);
+  }
+  updateWakeGroups();
+  const startPick = timePicker({ value: schoolStart, label: "School starts", onChange: (v) => { schoolStart = v; schoolHoursEdited = true; } });
+  const endPick = timePicker({ value: schoolEnd, label: "School ends", onChange: (v) => { schoolEnd = v; schoolHoursEdited = true; } });
 
   // ----- other numbers -----
   const commute = minutesSelect(s.commute_min, { min: 0, max: 90, step: 5, label: "Commute" });
@@ -115,14 +127,14 @@ export async function render(main, { app, settings }) {
   // ----- save -----
   const save = h("button", { type: "button", class: "btn btn-primary btn-block" }, "Save changes");
   save.addEventListener("click", busy(save, async () => {
-    if (schoolEnd <= schoolStart) { toast("School has to end after it starts", "error"); return; }
     const days = new Set(dayChips.getValue());
+    if (days.size && schoolEnd <= schoolStart) { toast("School has to end after it starts", "error"); return; }
     await api.putSettings({
       nickname: nickname.value.trim() || null,
       timezone: s.timezone || "America/New_York",
       sleep_goal_min: Number(sleepGoal.value),
       wake_times: s.wake_times,
-      school_blocks: Object.fromEntries(WEEKDAYS.map((d) => [d, days.has(d) ? [schoolStart, schoolEnd] : null])),
+      school_blocks: Object.fromEntries(WEEKDAYS.map((d) => [d, days.has(d) ? (!schoolHoursEdited && s.school_blocks[d] ? s.school_blocks[d] : [schoolStart, schoolEnd]) : null])),
       commute_min: Number(commute.value),
       max_study_school_night_min: Number(schoolNight.value),
       max_study_weekend_day_min: Number(weekend.value),
@@ -163,13 +175,14 @@ export async function render(main, { app, settings }) {
 
     h("section", { class: "card" }, h("h2", {}, "Sleep"),
       field("Sleep goal", sleepGoal, "Teens need about 8 to 10 hours. Pace plans backward from this."),
-      h("div", { class: "two-col" }, field("Wake up on school days", schoolWake), field("Wake up on days off", weekendWake)),
+      h("div", { class: "two-col" }, schoolWakeField, offWakeField),
       h("details", {}, h("summary", { class: "small summary-toggle" }, "Set a different wake time for each day"), perDayWrap)),
 
     h("section", { class: "card" }, h("h2", {}, "School"),
       field("School days", dayChips),
       h("div", { class: "two-col" }, field("School starts", startPick), field("School ends", endPick)),
-      field("Commute each way", commute)),
+      field("Commute each way", commute),
+      h("p", { class: "hint" }, "Changing the school hours here applies them to all selected school days.")),
 
     h("section", { class: "card" }, h("h2", {}, "Study limits"),
       h("p", { class: "muted small" }, "Pace won't plan more than this in one day. Rebalancing can stretch it a little when a week gets tight."),

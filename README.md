@@ -233,3 +233,12 @@ scopes. Google Calendar import needs its separate scope and API as described abo
 New users get a six-step walkthrough: nickname, school, sleep (with a live "in bed by" preview),
 weekly shifts and activities, study limits, and an optional account. People who already have
 an account can sign in from the welcome screen.
+
+### Website choice regression tests
+Run the JavaScript DOM regression checks with Node.js 20+:
+```sh
+cd ui-tests
+npm ci
+npm test
+```
+The tests use simulated API responses; no real student account or production database is used.

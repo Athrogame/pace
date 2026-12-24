@@ -51,18 +51,22 @@ export async function render(main, { app, settings }) {
 
     // Adding: your guess (Pace may adjust it). Editing: the total time Pace plans for.
     const startMinutes = t ? t.planned_min : 30;
-    const guess = minutesSelect(Math.max(15, Math.round(startMinutes / 15) * 15), { min: 15, max: 600, step: 15,
+    const guess = minutesSelect(startMinutes, { min: 15, max: 600, step: 15,
       label: t ? "Total time it needs" : "Your guess" });
     const preview = h("div", { "aria-live": "polite" });
-    let planned = null, useGuess = false;
+    let planned = null, useGuess = false, revision = 0;
 
     const refresh = async () => {
       if (t) return;
+      const current = ++revision;
       planned = null;
+      fill(preview);
       const sub = subject.value.trim().toLowerCase();
       if (!sub) { fill(preview); return; }
       try {
-        const r = await api.estimates(sub, Number(guess.value));
+        const minutes = Number(guess.value);
+        const r = await api.estimates(sub, minutes);
+        if (current !== revision || Number(guess.value) !== minutes || subject.value.trim().toLowerCase() !== sub) return;
         const p = r.preview;
         if (p && p.multiplier && p.planned_min !== p.guess_min) {
           planned = p.planned_min;
@@ -74,11 +78,12 @@ export async function render(main, { app, settings }) {
                 : `You guessed ${fmtMinutes(p.guess_min)}. Planning ${fmtMinutes(p.planned_min)} based on your past ${sub} work.`),
               h("div", { style: { marginTop: "8px" } }, toggle))));
         } else fill(preview);
-      } catch (_) { fill(preview); }
+      } catch (_) { if (current === revision) fill(preview); }
     };
+    subject.addEventListener("input", () => { useGuess = false; planned = null; ++revision; fill(preview); });
     subject.addEventListener("change", refresh);
     subject.addEventListener("blur", refresh);
-    guess.addEventListener("change", refresh);
+    guess.addEventListener("change", () => { useGuess = false; refresh(); });
 
     const save = h("button", { type: "button", class: "btn btn-primary btn-block" },
       icon(t ? "check" : "plus", 18), t ? "Save changes" : "Add assignment");
@@ -106,7 +111,7 @@ export async function render(main, { app, settings }) {
       t ? editHeader(`"${t.title}"`) : null,
       field("Assignment", title),
       h("div", { class: "two-col" }, field("Subject", subject), field("Type", type)), datalist,
-      h("div", { class: "two-col" }, field("Due date", dueDate), field("Due time", duePick, "If it's due in class, Pace finishes it the night before.")),
+      h("div", { class: "two-col" }, field("Due date", dueDate), field("Due time", duePick, "Pace aims to schedule it before the deadline.")),
       field(t ? "Total time it needs" : "How long do you think it'll take?", guess,
         t && t.done_min ? `You've done ${fmtMinutes(t.done_min)} so far. Pace plans the rest.` : null),
       preview,
@@ -131,8 +136,9 @@ export async function render(main, { app, settings }) {
     save.addEventListener("click", busy(save, async () => {
       if (!title.value.trim()) { toast("Give it a name", "error"); return; }
       if (!date.value) { toast("Pick a date", "error"); return; }
+      if (end === start) { toast("Start and end times must be different", "error"); return; }
       const body = { kind: isWork ? "shift" : "activity", title: title.value.trim(), start: combine(date.value, start),
-        end: combine(end <= start ? nextDay(date.value) : date.value, end) };
+        end: combine(end < start ? nextDay(date.value) : date.value, end) };
       const r = e ? await api.editEvent(e.id, body) : await api.addEvent(body);
       if (r.safety_flagged) { app.go("safety"); return; }
       toast(e ? "Saved. Your week is replanned." : "Added. Your week is replanned.");
@@ -192,7 +198,8 @@ export async function render(main, { app, settings }) {
     return h("section", { class: "card" },
       h("h2", {}, "Every week"),
       h("p", { class: "muted small" }, "Work, prayer, practice: anything at the same time each week. Pace plans around it from now on. Changes save right away."),
-      recurringEditor({ existing: events, saveNow: true, nowIso: settings.now }).el);
+      recurringEditor({ existing: events, saveNow: true, nowIso: settings.now,
+        onChange: (recurring) => events.splice(0, events.length, ...events.filter((e) => !e.recurring), ...recurring) }).el);
   }
 
   const drawBody = () => fill(body, tab === "task" ? taskForm(editing) : tab === "weekly" ? weeklyForm() : shiftForm(editing));

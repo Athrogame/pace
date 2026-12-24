@@ -35,7 +35,7 @@ const QUICK_PICKS = [
  * Weekly shifts and activities. With saveNow, changes hit the API right away (Settings);
  * without it they collect in `pending` until setup finishes.
  */
-export function recurringEditor({ existing = [], saveNow = false, nowIso }) {
+export function recurringEditor({ existing = [], saveNow = false, nowIso, onChange }) {
   const pending = [];
   let saved = existing.filter((e) => e.recurring);
   const list = h("div");
@@ -49,42 +49,62 @@ export function recurringEditor({ existing = [], saveNow = false, nowIso }) {
             h("div", { class: "small muted" }, `${e.recurring.days.map((d) => WEEKDAY_LABEL[d]).join(", ")} · ${fmtRange(e.start, e.end)}`)),
           h("button", { type: "button", class: "icon-btn", "aria-label": `Remove ${e.title}`,
             onClick: async () => {
-              if (e.saved) { await api.deleteEvent(e.id); saved = saved.filter((x) => x.id !== e.id); toast("Removed"); }
-              else pending.splice(pending.indexOf(pending.find((p) => p === e || (p.title === e.title && p.start === e.start))), 1);
+              if (e.saved) { await api.deleteEvent(e.id); saved = saved.filter((x) => x.id !== e.id); onChange?.([...saved]); toast("Removed"); }
+              else { const index = pending.indexOf(e); if (index !== -1) pending.splice(index, 1); }
               draw();
             } }, icon("trash", 18))))
       : h("p", { class: "muted small empty-note" }, "Nothing yet. Add regular work shifts, practices, or anything else that repeats each week."));
   };
 
-  let isWork = true, start = "17:00", end = "21:00";
-  const startPick = timePicker({ value: start, label: "Starts", onChange: (v) => { start = v; } });
-  const endPick = timePicker({ value: end, label: "Ends", onChange: (v) => { end = v; } });
-  const title = h("input", { type: "text", maxlength: 80, placeholder: "e.g. Work at the cafe, Prayer, Soccer practice" });
+  let isWork = false, start = "17:00", end = "21:00";
+  let prayerTimePreset = false, prayerDaysPreset = false;
+  const startPick = timePicker({ value: start, label: "Starts", onChange: (v) => { start = v; prayerTimePreset = false; } });
+  const endPick = timePicker({ value: end, label: "Ends", onChange: (v) => { end = v; prayerTimePreset = false; } });
+  const title = h("input", { type: "text", maxlength: 80, placeholder: "e.g. Work at the cafe or soccer practice" });
   const workSlot = h("div");
   let touched = false;   // once the person sets the checkbox, stop guessing from the name
   const drawWork = () => fill(workSlot, workCheckbox(isWork, (v) => { isWork = v; touched = true; }));
   drawWork();
-  title.addEventListener("input", () => { if (!touched) { isWork = looksLikeWork(title.value); drawWork(); } });
+  const hint = h("p", { class: "hint" }, "Have more than one time slot? Add each time separately.");
 
-  const makeDays = (selected) => chips(WEEKDAYS.map((d) => [d, WEEKDAY_LABEL[d]]), selected, null, { label: "Repeats on" });
+  const makeDays = (selected) => chips(WEEKDAYS.map((d) => [d, WEEKDAY_LABEL[d]]), selected, () => { prayerDaysPreset = false; }, { label: "Repeats on" });
   let days = makeDays([]);
   const daysWrap = h("div", {}, days);
   const setDays = (selected) => { days = makeDays(selected); fill(daysWrap, days); };
-  const everyDay = h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => setDays(WEEKDAYS) }, "Every day");
+  const everyDay = h("button", { type: "button", class: "btn btn-ghost btn-sm", onClick: () => { prayerDaysPreset = false; setDays(WEEKDAYS); } }, "Every day");
   const weekdays = h("button", { type: "button", class: "btn btn-ghost btn-sm",
-    onClick: () => setDays(["mon", "tue", "wed", "thu", "fri"]) }, "Weekdays");
+    onClick: () => { prayerDaysPreset = false; setDays(["mon", "tue", "wed", "thu", "fri"]); } }, "Weekdays");
 
-  const picks = h("div", { class: "chips", role: "group", "aria-label": "Quick picks" },
-    QUICK_PICKS.map(([name, work]) => h("button", { type: "button", class: "chip chip-sm", onClick: () => {
+  const clearPrayerPresets = () => {
+    // Clear only defaults from the Prayer quick pick, not the user's own choices.
+    if (prayerTimePreset) { start = "17:00"; end = "21:00"; startPick.setValue(start); endPick.setValue(end); }
+    if (prayerDaysPreset) setDays([]);
+    prayerTimePreset = prayerDaysPreset = false;
+  };
+  const picks = h("div", { class: "chips", role: "group", "aria-label": "Quick picks" });
+  const drawPicks = () => fill(picks, QUICK_PICKS.map(([name, work]) => h("button", {
+    type: "button", class: "chip chip-sm", "aria-pressed": String(title.value === name),
+    onClick: () => {
+      if (title.value === name) return;
+      clearPrayerPresets();
       title.value = name;
       isWork = work;
+      touched = false;
       drawWork();
-      if (name === "Prayer") {   // short by default; people set their own times
+      if (name === "Prayer") {
         start = "13:00"; end = "13:15"; startPick.setValue(start); endPick.setValue(end);
         setDays(WEEKDAYS);
+        prayerTimePreset = prayerDaysPreset = true;
       }
-      title.focus();
-    } }, name)));
+      drawPicks(); title.focus();
+    },
+  }, name)));
+  title.addEventListener("input", () => {
+    if (title.value.trim().toLowerCase() !== "prayer") clearPrayerPresets();
+    if (!touched) { isWork = looksLikeWork(title.value); drawWork(); }
+    drawPicks();
+  });
+  drawPicks();
 
   const add = h("button", { type: "button", class: "btn btn-ghost btn-block" }, icon("plus", 18), "Add it");
   add.addEventListener("click", busy(add, async () => {
@@ -95,12 +115,14 @@ export function recurringEditor({ existing = [], saveNow = false, nowIso }) {
     const monday = mondayOfThisWeek(nowIso);
     const ev = { kind: isWork ? "shift" : "activity", title: title.value.trim(), start: combine(monday, start),
       end: combine(monday, end), recurring: { days: picked } };
-    if (saveNow) { const r = await api.addEvent(ev); saved.push({ ...ev, id: r.id }); toast("Added"); }
+    if (saveNow) { const r = await api.addEvent(ev); saved.push({ ...ev, id: r.id }); onChange?.([...saved]); toast("Added"); }
     else pending.push(ev);
     title.value = "";
-    touched = false;
+    touched = false; isWork = false;
+    prayerTimePreset = prayerDaysPreset = false;
+    start = "17:00"; end = "21:00"; startPick.setValue(start); endPick.setValue(end);
     setDays([]);
-    draw();
+    drawWork(); drawPicks(); draw();
   }));
 
   draw();
@@ -115,9 +137,19 @@ export function recurringEditor({ existing = [], saveNow = false, nowIso }) {
           h("div", { class: "row", style: { gap: "6px" } }, weekdays, everyDay)),
         daysWrap),
       h("div", { class: "two-col" }, field("Starts", startPick), field("Ends", endPick)),
-      h("p", { class: "hint" }, "Pray more than once a day? Add each time separately. Short ones are fine."),
+      hint,
       add));
-  return { el, pending };
+  // If a request fails midway, keep successful entries visible and retry only unsaved ones.
+  async function commitPending() {
+    while (pending.length) {
+      const ev = pending[0];
+      const result = await api.addEvent(ev);
+      saved.push({ ...ev, id: result.id });
+      pending.shift();
+      draw();
+    }
+  }
+  return { el, pending, commitPending };
 }
 
 // ---------- Sign in with Google ----------
@@ -168,11 +200,11 @@ export function googleButton({ onSignedIn, text = "continue_with" }) {
     b.addEventListener("click", () => { err.textContent = message; });
     fill(slot, b);
   };
-  standIn("");   // shown immediately so the layout doesn't jump
+  standIn("Google sign-in is still loading. Try again in a moment.");
 
   googleConfig().then(async (cfg) => {
     if (!cfg.google_client_id) {
-      standIn("Google sign-in isn't set up on this server yet. Add a GOOGLE_CLIENT_ID to turn it on (see the README).");
+      standIn("Google sign-in is unavailable right now. You can still use a Pace username.");
       return;
     }
     try {
